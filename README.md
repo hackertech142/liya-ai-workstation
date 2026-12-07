@@ -124,11 +124,12 @@ Clone the repository and install frontend & backend dependencies:
 
 ```bash
 # 1. Clone repository
-git clone https://github.com/hackertech142/Liya-adavnce-ai-asistant.git
-cd Liya-adavnce-ai-asistant
+git clone https://github.com/hackertech142/liya-ai-workstation.git
+cd liya-ai-workstation
 
 # 2. Install root and backend dependencies
-npm install
+# (--legacy-peer-deps resolves the mem0ai / ollama peer dependency conflict)
+npm install --legacy-peer-deps
 npm install --prefix backend
 
 # 3. Install Python dependencies for computer vision
