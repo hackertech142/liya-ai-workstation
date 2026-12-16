@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import {
     Plus, Settings, MessageSquare, Edit2, Check, X, Trash2, Layout, HardDrive, User, MoreHorizontal, PenSquare,
-    Newspaper, CloudSun, CircleDollarSign, Home, Shield, ChevronDown, ChevronRight, Grid, Sparkles
+    Newspaper, CloudSun, CircleDollarSign, Home, Shield, ChevronDown, ChevronRight, Grid, Sparkles, Search
 } from 'lucide-react';
 import AppLauncherModal from './AppLauncherModal';
 
@@ -20,6 +20,7 @@ const Sidebar = ({
 }) => {
     const [editingId, setEditingId] = useState(null);
     const [editValue, setEditValue] = useState('');
+    const [searchQuery, setSearchQuery] = useState('');
     const [isAppsOpen, setIsAppsOpen] = useState(false);
 
     // --- SESSION GROUPING LOGIC ---
@@ -36,10 +37,15 @@ const Sidebar = ({
         const startOfYesterday = startOfToday - 86400000;
         const startOf7Days = startOfToday - (7 * 86400000);
 
-        const sorted = [...sessions].sort((a, b) => b.updatedAt - a.updatedAt);
+        const q = searchQuery.trim().toLowerCase();
+        const filtered = q
+            ? sessions.filter(s => (s.title || '').toLowerCase().includes(q))
+            : sessions;
+
+        const sorted = [...filtered].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 
         sorted.forEach(session => {
-            const time = session.updatedAt;
+            const time = session.updatedAt || 0;
             if (time >= startOfToday) groups.today.push(session);
             else if (time >= startOfYesterday) groups.yesterday.push(session);
             else if (time >= startOf7Days) groups.last7Days.push(session);
@@ -47,7 +53,7 @@ const Sidebar = ({
         });
 
         return groups;
-    }, [sessions]);
+    }, [sessions, searchQuery]);
 
     const handleStartEdit = (session) => {
         setEditingId(session.id);
@@ -72,13 +78,28 @@ const Sidebar = ({
                             value={editValue}
                             onChange={(e) => setEditValue(e.target.value)}
                             onBlur={() => handleSaveEdit(session.id)}
-                            onKeyDown={(e) => e.key === 'Enter' && handleSaveEdit(session.id)}
-                            className="flex-1 bg-transparent border-none outline-none text-sm text-gray-800 font-medium"
+                            onKeyDown={(e) => {
+                                if (e.key === 'Enter') handleSaveEdit(session.id);
+                                if (e.key === 'Escape') setEditingId(null);
+                            }}
+                            className="flex-1 bg-transparent border-none outline-none text-sm text-gray-800 font-medium min-w-0"
                         />
-                        <button onClick={() => handleSaveEdit(session.id)} className="text-gray-500 hover:text-green-600">
+                        <button
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => handleSaveEdit(session.id)}
+                            className="text-gray-500 hover:text-green-600 p-0.5"
+                            title="Save"
+                        >
                             <Check size={14} />
                         </button>
-                        <button onClick={() => setEditingId(null)} className="text-gray-500 hover:text-red-600">
+                        <button
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => setEditingId(null)}
+                            className="text-gray-500 hover:text-red-600 p-0.5"
+                            title="Cancel"
+                        >
                             <X size={14} />
                         </button>
                     </div>
@@ -98,7 +119,7 @@ const Sidebar = ({
                                 }
                             `}
                         >
-                            <div className="flex-1 min-w-0 pr-6 relative">
+                            <div className="flex-1 min-w-0 pr-12 relative">
                                 <p className="text-[13px] truncate">{session.title}</p>
                                 {isActive && (
                                     <div className="absolute right-0 top-0 bottom-0 w-8 bg-gradient-to-l from-[#ececec] to-transparent" />
@@ -106,25 +127,23 @@ const Sidebar = ({
                             </div>
                         </button>
 
-                        {/* Hover Controls - ChatGPT Style */}
-                        {(isActive || isMobile) && (
-                            <div className={`absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1 ${isMobile ? 'opacity-80' : 'opacity-0 group-hover:opacity-100'} transition-opacity`}>
-                                <button
-                                    onClick={(e) => { e.stopPropagation(); handleStartEdit(session); }}
-                                    className="p-1 rounded-md text-gray-500 hover:text-gray-900 hover:bg-gray-200"
-                                    title="Rename session"
-                                >
-                                    <PenSquare size={13} />
-                                </button>
-                                <button
-                                    onClick={(e) => { e.stopPropagation(); onDeleteSession(session.id); }}
-                                    className="p-1 rounded-md text-gray-500 hover:text-red-600 hover:bg-red-50"
-                                    title="Delete session"
-                                >
-                                    <Trash2 size={13} />
-                                </button>
-                            </div>
-                        )}
+                        {/* Hover Controls - ChatGPT Style (visible on hover for any chat, always accessible on mobile) */}
+                        <div className={`absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-0.5 ${isMobile ? 'opacity-80' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'} transition-opacity`}>
+                            <button
+                                onClick={(e) => { e.stopPropagation(); handleStartEdit(session); }}
+                                className="p-1 rounded-md text-gray-500 hover:text-gray-900 hover:bg-gray-200"
+                                title="Rename session"
+                            >
+                                <PenSquare size={13} />
+                            </button>
+                            <button
+                                onClick={(e) => { e.stopPropagation(); onDeleteSession(session.id); }}
+                                className="p-1 rounded-md text-gray-500 hover:text-red-600 hover:bg-red-50"
+                                title="Delete session"
+                            >
+                                <Trash2 size={13} />
+                            </button>
+                        </div>
                     </div>
                 )}
             </div>
@@ -169,6 +188,31 @@ const Sidebar = ({
                             )}
                         </div>
                     </div>
+
+                    {(!isPicoMode || isMobile) && sessions.length > 0 && (
+                        <div className="px-2">
+                            <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 focus-within:border-gray-400 transition-colors">
+                                <Search size={13} className="text-gray-400 shrink-0" />
+                                <input
+                                    type="text"
+                                    value={searchQuery}
+                                    onChange={(e) => setSearchQuery(e.target.value)}
+                                    placeholder="Search chats..."
+                                    className="w-full bg-transparent text-xs text-gray-800 placeholder-gray-400 outline-none"
+                                />
+                                {searchQuery && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setSearchQuery('')}
+                                        className="text-gray-400 hover:text-gray-700"
+                                        title="Clear search"
+                                    >
+                                        <X size={12} />
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+                    )}
                 </div>
 
                 {/* 2. MIDDLE SESSIONS */}

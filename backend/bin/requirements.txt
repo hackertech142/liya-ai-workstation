@@ -1,8 +1,9 @@
-# Python requirements for LIYA Local Face Swap Module
+# Python requirements for LIYA Local Face Swap & GFPGAN HD Enhancer
 opencv-python
 onnxruntime
 insightface
 numpy
+pillow
 gdown
 
 # Web Crawling & Extraction (Tier-1 AI Scraper)

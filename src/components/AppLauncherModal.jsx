@@ -1,7 +1,7 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-    Home, Newspaper, CloudSun, CircleDollarSign, HardDrive, Shield, X, Sparkles
+    Home, Newspaper, CloudSun, CircleDollarSign, HardDrive, Shield, X, Sparkles, Network
 } from 'lucide-react';
 
 const apps = [
@@ -9,6 +9,7 @@ const apps = [
     { icon: CloudSun, label: 'Weather', id: 'weather', color: 'bg-sky-400' },
     { icon: CircleDollarSign, label: 'Exchange', id: 'currency', color: 'bg-green-500' },
     { icon: Sparkles, label: 'Face Swap', id: 'faceswap', color: 'bg-amber-500' },
+    { icon: Network, label: 'LLM Router', id: 'llm-router', color: 'bg-indigo-600' },
     { icon: Shield, label: 'System', id: 'system', color: 'bg-zinc-800' }
 ];
 

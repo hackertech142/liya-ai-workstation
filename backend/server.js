@@ -33,21 +33,26 @@ app.use(express.urlencoded({ extended: true, limit: '500mb' }));
 app.use('/swapped', express.static(path.resolve(__dirname, '../public/swapped')));
 app.use(express.static(path.resolve(__dirname, '../public')));
 
+const { getActiveLlmConfig, getLlmProvider, resolveRouterModel } = require('./configHelper');
+
 // Global API Key Interceptor for Background Tasks
 app.use((req, res, next) => {
     const auth = req.headers['authorization'];
     if (auth && auth.startsWith('Bearer ')) {
         const token = auth.substring(7);
-        if (token && token.length > 5) {
-            process.env.VITE_OLLAMA_CLOUD_API_KEY = token;
+        if (token && token.length > 5 && token !== 'BACKEND_MANAGED') {
+            const keyField = getLlmProvider() === 'llm-router'
+                ? 'VITE_LLM_ROUTER_API_KEY'
+                : 'VITE_OLLAMA_CLOUD_API_KEY';
+            process.env[keyField] = token;
 
             // Persist key to disk for scheduler/background tasks
             const keysFilePath = path.resolve(__dirname, '../brain/api_keys.json');
             fs.ensureDir(path.dirname(keysFilePath))
                 .then(() => fs.readJson(keysFilePath).catch(() => ({})))
                 .then(keys => {
-                    if (keys.VITE_OLLAMA_CLOUD_API_KEY !== token) {
-                        keys.VITE_OLLAMA_CLOUD_API_KEY = token;
+                    if (keys[keyField] !== token) {
+                        keys[keyField] = token;
                         return fs.writeJson(keysFilePath, keys, { spaces: 2 });
                     }
                 })
@@ -152,9 +157,12 @@ app.post('/api/settings', async (req, res) => {
             await fs.writeJson(keysFilePath, { ...existingKeys, ...filteredKeys }, { spaces: 2 });
         }
 
-        // 2. Automatically update VITE_USER_NAME in .env
+        // 2. Automatically update VITE_USER_NAME and VITE_LLM_PROVIDER in .env
         if (userName) {
             updateEnvFile({ VITE_USER_NAME: userName });
+        }
+        if (req.body.LLM_PROVIDER) {
+            updateEnvFile({ VITE_LLM_PROVIDER: req.body.LLM_PROVIDER });
         }
 
         // 3. Save to brain/settings.json
@@ -749,7 +757,7 @@ let canvasState = {
 // PROXY ROUTES (Migrated from vite.config.js)
 // ==========================================
 
-// 1. Ollama Cloud API — Native streaming proxy (avoids ECONNRESET with http-proxy-middleware on long streams)
+// 1. Ollama Cloud / LLM Router API — Native streaming proxy (avoids ECONNRESET with http-proxy-middleware on long streams)
 app.use('/cloud-api', (req, res) => {
     // Generous 10-minute socket timeout for massive 32K token generations
     req.setTimeout(600000);
@@ -758,22 +766,26 @@ app.use('/cloud-api', (req, res) => {
     const upstreamPath = req.url;
     let authHeader = req.headers['authorization']?.replace('Bearer ', '').trim();
     if (authHeader === 'BACKEND_MANAGED') authHeader = null;
-    const apiKey = authHeader || process.env.VITE_OLLAMA_CLOUD_API_KEY;
+
+    const llmConfig = getActiveLlmConfig(authHeader);
+    const targetUrl = new URL(llmConfig.host);
+    const isHttps = targetUrl.protocol === 'https:';
+    const transport = isHttps ? https : http;
 
     const options = {
-        hostname: process.env.VITE_OLLAMA_HOST || 'api.ollama.com',
-        port: 443,
+        hostname: targetUrl.hostname,
+        port: targetUrl.port || (isHttps ? 443 : 80),
         path: upstreamPath,
         method: req.method,
         timeout: 600000,
         headers: {
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${apiKey}`,
+            'Authorization': `Bearer ${llmConfig.apiKey}`,
             'Connection': 'keep-alive',
         }
     };
 
-    const upstream = https.request(options, (upstreamRes) => {
+    const upstream = transport.request(options, (upstreamRes) => {
         res.status(upstreamRes.statusCode);
         // Forward essential headers
         if (upstreamRes.headers['content-type']) res.setHeader('Content-Type', upstreamRes.headers['content-type']);
@@ -781,12 +793,16 @@ app.use('/cloud-api', (req, res) => {
     });
 
     upstream.on('error', (err) => {
-        console.error('[cloud-api proxy error]', err.message);
-        if (!res.headersSent) res.status(502).json({ error: 'Cloud proxy error' });
+        console.error(`[${llmConfig.provider} proxy error]`, err.message);
+        if (!res.headersSent) res.status(502).json({ error: `${llmConfig.provider} proxy error` });
     });
 
     if (req.method !== 'GET' && req.method !== 'HEAD') {
-        upstream.write(JSON.stringify(req.body));
+        const body = req.body && typeof req.body === 'object' ? { ...req.body } : req.body;
+        if (body && body.model) {
+            body.model = resolveRouterModel(body.model, llmConfig.provider);
+        }
+        upstream.write(JSON.stringify(body));
     }
     upstream.end();
 });
@@ -1046,7 +1062,7 @@ const decodeBase64 = (base64Str) => {
 
 app.post('/api/faceswap', async (req, res) => {
     try {
-        const { sourceImage, targetImage } = req.body;
+        const { sourceImage, targetImage, enhance = true } = req.body;
         if (!sourceImage || !targetImage) {
             return res.status(400).json({ error: 'Both sourceImage and targetImage are required (base64 or local paths).' });
         }
@@ -1094,7 +1110,8 @@ app.post('/api/faceswap', async (req, res) => {
 
         // Execute faceswap.py
         const pythonScript = path.resolve(__dirname, 'bin/faceswap.py');
-        const cmd = `python "${pythonScript}" --source "${sourcePath}" --target "${targetPath}" --output "${outputPath}"`;
+        const enhanceFlag = enhance !== false ? ' --enhance' : '';
+        const cmd = `python "${pythonScript}" --source "${sourcePath}" --target "${targetPath}" --output "${outputPath}"${enhanceFlag}`;
 
         console.log(`[FaceSwap] Running command: ${cmd}`);
 
@@ -1200,7 +1217,7 @@ app.post('/api/faceswap/detect', async (req, res) => {
 
 app.post('/api/faceswap/multi', async (req, res) => {
     try {
-        const { targetImage, mappings } = req.body;
+        const { targetImage, mappings, enhance = true } = req.body;
         if (!targetImage || !mappings || Object.keys(mappings).length === 0) {
             return res.status(400).json({ error: 'Both targetImage and a non-empty mappings object are required.' });
         }
@@ -1254,7 +1271,8 @@ app.post('/api/faceswap/multi', async (req, res) => {
         const outputPath = path.join(swappedDir, outputFilename);
 
         const pythonScript = path.resolve(__dirname, 'bin/faceswap.py');
-        const cmd = `python "${pythonScript}" --target "${targetPath}" --output "${outputPath}" --mappings "${mappingsFilePath}"`;
+        const enhanceFlag = enhance !== false ? ' --enhance' : '';
+        const cmd = `python "${pythonScript}" --target "${targetPath}" --output "${outputPath}" --mappings "${mappingsFilePath}"${enhanceFlag}`;
 
         console.log(`[FaceSwap Multi] Running command: ${cmd}`);
 
@@ -1407,7 +1425,7 @@ app.post('/api/faceswap/video/detect', async (req, res) => {
 
 app.post('/api/faceswap/video/multi', async (req, res) => {
     try {
-        const { targetVideo, mappings } = req.body;
+        const { targetVideo, mappings, enhance = true } = req.body;
         if (!targetVideo || !mappings || Object.keys(mappings).length === 0) {
             return res.status(400).json({ error: 'Both targetVideo and a non-empty mappings object are required.' });
         }
@@ -1471,7 +1489,8 @@ app.post('/api/faceswap/video/multi', async (req, res) => {
         const outputPath = path.join(swappedDir, outputFilename);
 
         const pythonScript = path.resolve(__dirname, 'bin/videoswap.py');
-        const cmd = `python "${pythonScript}" --target "${videoPath}" --output "${outputPath}" --mappings "${mappingsFilePath}"`;
+        const enhanceFlag = (isGif && enhance !== false) ? ' --enhance' : '';
+        const cmd = `python "${pythonScript}" --target "${videoPath}" --output "${outputPath}" --mappings "${mappingsFilePath}"${enhanceFlag}`;
 
         console.log(`[FaceSwap Video Multi] Running command: ${cmd}`);
 
@@ -2249,13 +2268,12 @@ app.post('/api/mcp/call', async (req, res) => {
     }
 });
 
-// 17. Ollama Tags Proxy (Warmup)
+// 17. Ollama / LLM Router Tags Proxy (Warmup)
 app.get('/api/tags', async (req, res) => {
     try {
-        const wHost = process.env.VITE_OLLAMA_HOST || 'api.ollama.com';
-        const apiKey = process.env.VITE_OLLAMA_CLOUD_API_KEY;
-        const response = await axios.get(`https://${wHost}/api/tags`, {
-            headers: { 'Authorization': `Bearer ${apiKey}` },
+        const llmConfig = getActiveLlmConfig();
+        const response = await axios.get(`${llmConfig.host}/api/tags`, {
+            headers: { 'Authorization': `Bearer ${llmConfig.apiKey}` },
             timeout: 5000
         });
         res.json(response.data);

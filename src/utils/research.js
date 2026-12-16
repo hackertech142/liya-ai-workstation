@@ -1275,7 +1275,7 @@ ${customInstruction
     : `Create a comprehensive, well-structured report that directly answers the user's question.`}
 `;
 
-        const cloudKey = config.getApiKey('VITE_OLLAMA_CLOUD_API_KEY');
+        const cloudKey = config.getActiveLlmKey();
         const host = import.meta.env.VITE_BACKEND_URL ? `${import.meta.env.VITE_BACKEND_URL}/cloud-api` : window.location.origin + '/cloud-api';
 
         try {

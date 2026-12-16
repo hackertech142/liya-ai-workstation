@@ -18,5 +18,6 @@ You must strictly follow this guide to determine when to trigger the `canvas` to
 3. **Standard Code Snippets**: If the user asks for a simple helper function (e.g., "write a python function to check prime"), show it directly in the chat box. Do not use the canvas.
 4. **Simple Definitions**: Conversational explanations, summaries, and dictionary lookups must be delivered directly in the chat text.
 5. **Web Browsing & Link Summaries**: Summaries of web pages, articles, and scraped links must be delivered directly in the chat feed (along with extracted images). Do NOT auto-push text summaries of visited web pages to Canvas unless the user explicitly requests to display it on canvas.
+6. **Quizzes, MCQs & Clarifying Questions**: NEVER use the canvas tool or `[CHART_DATA]` for tests, quizzes, MCQs, or clarifying options. Always render them directly in chat using `[ASK_USER: ...]`.
 
 Ensure you adhere to this usage logic strictly so that the Canvas side panel is only opened for rich visual and interactive widgets.

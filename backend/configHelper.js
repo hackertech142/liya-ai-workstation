@@ -76,4 +76,35 @@ function getBackendModel(modelKey, fallback = 'gemma4:31b-cloud') {
     return fallback;
 }
 
-module.exports = { getBackendApiKey, getBackendModel };
+function getLlmProvider() {
+    const raw = getBackendModel('LLM_PROVIDER', '') || getBackendModel('VITE_LLM_PROVIDER', 'ollama');
+    return String(raw).toLowerCase() === 'llm-router' ? 'llm-router' : 'ollama';
+}
+
+function getActiveLlmConfig(overrideApiKey = null) {
+    const provider = getLlmProvider();
+    if (provider === 'llm-router') {
+        const rawUrl = getBackendApiKey('VITE_LLM_ROUTER_URL') || 'http://localhost:3001';
+        const host = rawUrl.replace(/\/+$/, '').replace(/\/v1$/i, '');
+        const apiKey = overrideApiKey || getBackendApiKey('VITE_LLM_ROUTER_API_KEY') || '';
+        return { provider, host, apiKey };
+    }
+
+    const ollamaHost = process.env.VITE_OLLAMA_HOST || 'api.ollama.com';
+    const host = ollamaHost.startsWith('http') ? ollamaHost : `https://${ollamaHost}`;
+    const apiKey = overrideApiKey || getBackendApiKey('VITE_OLLAMA_CLOUD_API_KEY') || '';
+    return { provider: 'ollama', host, apiKey };
+}
+
+function resolveRouterModel(modelName, provider) {
+    if (provider !== 'llm-router' || !modelName) return modelName;
+    const trimmed = String(modelName).trim();
+    // Allow FreeLLMAPI's built-in 'auto' chains or explicit 'provider/model' IDs;
+    // map any Ollama/legacy model names (e.g. 'beam', 'gpt-oss:20b') safely to 'auto'.
+    if (/^auto(?::[a-z0-9_-]+)?$/i.test(trimmed) || trimmed.includes('/')) {
+        return trimmed;
+    }
+    return 'auto';
+}
+
+module.exports = { getBackendApiKey, getBackendModel, getLlmProvider, getActiveLlmConfig, resolveRouterModel };

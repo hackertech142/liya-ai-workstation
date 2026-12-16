@@ -232,6 +232,9 @@ export const tools = [
 
             try {
                 const imageData = await env.takeSnapshot();
+                if (!imageData) {
+                    return 'Screen capture was cancelled by the user.';
+                }
                 const baseUrl = getBackendUrl();
 
                 const res = await fetch(`${baseUrl}/api/vision/analyze`, {

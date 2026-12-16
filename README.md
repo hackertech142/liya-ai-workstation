@@ -127,12 +127,13 @@ Clone the repository and install frontend & backend dependencies:
 git clone https://github.com/hackertech142/liya-ai-workstation.git
 cd liya-ai-workstation
 
-# 2. Install root and backend dependencies
+# 2. Install root, backend, and LLM Router dependencies
 # (--legacy-peer-deps resolves the mem0ai / ollama peer dependency conflict)
 npm install --legacy-peer-deps
 npm install --prefix backend
+npm run setup:router
 
-# 3. Install Python dependencies for computer vision
+# 3. Install Python dependencies for computer vision & GFPGAN HD enhancer
 pip install -r backend/bin/requirements.txt
 
 # 4. Install Playwright browser dependencies (for web scraping)
@@ -151,7 +152,9 @@ cp .env.example .env
 
 | Key | Description | Required |
 | :--- | :--- | :---: |
-| `VITE_OLLAMA_CLOUD_API_KEY` | Ollama Cloud / Model Provider Key | **Yes** |
+| `VITE_LLM_PROVIDER` | Active AI Gateway (`ollama` or `llm-router`) | *Optional* |
+| `VITE_OLLAMA_CLOUD_API_KEY` | Ollama Cloud / Model Provider Key | **Yes** *(if `ollama`)* |
+| `VITE_LLM_ROUTER_API_KEY` | Local LLM Router Unified API Key (`http://localhost:3001`) | **Yes** *(if `llm-router`)* |
 | `VITE_MEM0_API_KEY` | Mem0 Vector Memory Cloud API Key | *Optional* |
 | `VITE_WEATHER_API_KEY` | Weather Telemetry Data Key | *Optional* |
 | `VITE_NEWS_API_KEY` | Global News RSS Key | *Optional* |

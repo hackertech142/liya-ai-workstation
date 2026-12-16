@@ -16,6 +16,8 @@ import CurrencyControl from './components/CurrencyControl'; // NEW
 import SettingsControl from './components/SettingsControl'; // NEW: Settings Module
 import SystemControl from './components/SystemControl'; // NEW: System Control Hub
 import FaceSwapControl from './components/FaceSwapControl';
+import LlmRouterControl from './components/LlmRouterControl';
+import ScreenPickerModal from './components/ScreenPickerModal';
 
 
 import TechAnimation from './components/TechAnimation'; // Restored
@@ -56,6 +58,13 @@ function App() {
   const [skills, setSkills] = useState([]);
   const [skillCount, setSkillCount] = useState(0);
 
+  const createEmptySession = useCallback(() => ({
+    id: Date.now().toString(),
+    title: 'New Chat',
+    messages: [{ role: 'assistant', content: `SYSTEM ONLINE. ${APP_NAME} Protocol v3.0 initialized. Ready for input.` }],
+    updatedAt: Date.now()
+  }), []);
+
   // HYDRATE SESSIONS FROM INDEXEDDB + MIGRATION
   useEffect(() => {
     const hydrate = async () => {
@@ -72,30 +81,26 @@ function App() {
         localStorage.removeItem('LIYA_SESSIONS');
       }
 
-      // Cleanup empty initial sessions
-      const filtered = dbSessions.filter(s => s.messages.some(m => m.role === 'user'));
+      // Remove empty abandoned sessions from DB & memory
+      const emptyIds = dbSessions.filter(s => !s.messages?.some(m => m.role === 'user')).map(s => s.id);
+      for (const emptyId of emptyIds) {
+        deleteSessionFromDB(emptyId).catch(() => {});
+      }
+      const validSessions = dbSessions
+        .filter(s => s.messages?.some(m => m.role === 'user'))
+        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 
       const isSessionStarted = sessionStorage.getItem('LIYA_SESSION_STARTED');
       const lastSessionId = localStorage.getItem('LIYA_LAST_SESSION_ID');
 
-      if (isSessionStarted && lastSessionId && dbSessions.some(s => s.id === lastSessionId)) {
-        setSessions(dbSessions.length > 0 ? dbSessions : [{
-          id: Date.now().toString(),
-          title: 'New Chat',
-          messages: [{ role: 'assistant', content: `SYSTEM ONLINE. ${config.getAppName()} Protocol v3.0 initialized. Ready for input.` }],
-          updatedAt: Date.now()
-        }]);
+      if (isSessionStarted && lastSessionId && validSessions.some(s => s.id === lastSessionId)) {
+        setSessions(validSessions);
         setCurrentSessionId(lastSessionId);
       } else {
         sessionStorage.setItem('LIYA_SESSION_STARTED', 'true');
-        const newSession = {
-          id: Date.now().toString(),
-          title: 'New Chat',
-          messages: [{ role: 'assistant', content: `SYSTEM ONLINE. ${config.getAppName()} Protocol v3.0 initialized. Ready for input.` }],
-          updatedAt: Date.now()
-        };
+        const newSession = createEmptySession();
         localStorage.setItem('LIYA_LAST_SESSION_ID', newSession.id);
-        setSessions([newSession, ...filtered]);
+        setSessions([newSession, ...validSessions]);
         setCurrentSessionId(newSession.id);
       }
 
@@ -114,7 +119,7 @@ function App() {
       } catch (e) { console.warn("Failed to fetch skills index", e); }
     };
     hydrate();
-  }, [refreshStorageStats]);
+  }, [refreshStorageStats, createEmptySession]);
 
   const [currentSessionId, setCurrentSessionId] = useState(null);
   const [activeMessages, setActiveMessages] = useState([]);
@@ -142,39 +147,36 @@ function App() {
   }, []);
 
   // Persistent Save (Debounced/Throttled)
-  const syncActiveSessionToDB = useCallback(async (msgs = activeMessages) => {
-    if (!currentSessionId || isSyncing) return;
-    setIsSyncing(true);
-    try {
-      const trimmed = msgs.length > 100 ? msgs.slice(-100) : msgs;
-      setSessions(prev => prev.map(s => {
-        if (s.id === currentSessionId) {
-          let newTitle = s.title;
-          if (s.title === 'New Chat') {
-            const firstUserMsg = trimmed.find(m => m.role === 'user');
-            if (firstUserMsg) {
-              newTitle = firstUserMsg.content.slice(0, 30) + (firstUserMsg.content.length > 30 ? '...' : '');
-            }
-          }
-          const updated = { ...s, messages: trimmed, title: newTitle, updatedAt: Date.now() };
-          saveSession(updated).then(() => refreshStorageStats()).catch(console.error);
-          return updated;
-        }
-        return s;
-      })
-      );
-    } finally {
-      setIsSyncing(false);
-    }
-  }, [currentSessionId, activeMessages, isSyncing, refreshStorageStats]);
+  const syncActiveSessionToDB = useCallback(async (msgs = activeMessages, targetId = currentSessionId) => {
+    if (!targetId) return;
+    const trimmed = msgs.length > 100 ? msgs.slice(-100) : msgs;
+    const hasUserMsg = trimmed.some(m => m.role === 'user');
 
-  // Use this for major changes or end-of-stream
+    setSessions(prev => prev.map(s => {
+      if (s.id !== targetId) return s;
+      let newTitle = s.title;
+      if (s.title === 'New Chat') {
+        const firstUserMsg = trimmed.find(m => m.role === 'user' && m.content?.trim());
+        if (firstUserMsg) {
+          const cleanText = firstUserMsg.content.replace(/\s+/g, ' ').trim();
+          newTitle = cleanText.slice(0, 36) + (cleanText.length > 36 ? '...' : '');
+        }
+      }
+      const updated = { ...s, messages: trimmed, title: newTitle, updatedAt: hasUserMsg ? Date.now() : s.updatedAt };
+      if (hasUserMsg) {
+        saveSession(updated).then(() => refreshStorageStats()).catch(console.error);
+      }
+      return updated;
+    }));
+  }, [currentSessionId, activeMessages, refreshStorageStats]);
+
+  // Debounced auto-save
   useEffect(() => {
     const timer = setTimeout(() => {
-      if (activeMessages.length > 0) {
+      if (activeMessages.some(m => m.role === 'user')) {
         syncActiveSessionToDB(activeMessages);
       }
-    }, 5000); // Debounce DB writes by 5 sec
+    }, 1500);
     return () => clearTimeout(timer);
   }, [activeMessages, syncActiveSessionToDB]);
   const [input, setInput] = useState('');
@@ -394,10 +396,12 @@ function App() {
     };
   }, []);
 
-  const takeSnapshot = useCallback(async (selector = '#app-root') => {
+  const [screenPickerOpen, setScreenPickerOpen] = useState(false);
+  const screenPickerResolverRef = useRef(null);
+
+  const captureAppDomSnapshot = useCallback(async (selector = '#app-root') => {
     const element = document.querySelector(selector) || document.body;
     try {
-      // Capture the snapshot as a base64 string
       const dataUrl = await toPng(element, { quality: 0.95 });
       return dataUrl;
     } catch (error) {
@@ -405,6 +409,24 @@ function App() {
       throw error;
     }
   }, []);
+
+  const takeSnapshot = useCallback(async (selector = '#app-root') => {
+    // Specific element selectors (non-root) capture directly without prompting
+    if (selector && selector !== '#app-root') {
+      return await captureAppDomSnapshot(selector);
+    }
+
+    // If a picker is already open, resolve previous safely as null
+    if (screenPickerResolverRef.current) {
+      screenPickerResolverRef.current(null);
+      screenPickerResolverRef.current = null;
+    }
+
+    return new Promise((resolve) => {
+      screenPickerResolverRef.current = resolve;
+      setScreenPickerOpen(true);
+    });
+  }, [captureAppDomSnapshot]);
 
   // MCP Environment: Provide tools with access to UI capabilities
   const toolEnv = {
@@ -765,46 +787,73 @@ function App() {
   }, [handleInternalPrompt]);
 
   const handleNewChat = useCallback(() => {
-    const newSession = {
-      id: Date.now().toString(),
-      title: 'New Chat',
-      messages: [{ role: 'assistant', content: `SYSTEM ONLINE. ${APP_NAME} Protocol v3.0 initialized. Ready for input.` }],
-      updatedAt: Date.now()
-    };
-    saveSession(newSession).then(() => refreshStorageStats()).catch(console.error);
-    setSessions(prev => [newSession, ...prev]);
+    // If already on an empty New Chat, avoid creating duplicate empty sessions
+    const hasUserMsg = activeMessages.some(m => m.role === 'user');
+    const current = sessions.find(s => s.id === currentSessionId);
+    if (current && !hasUserMsg && current.title === 'New Chat') {
+      setActiveModule('chat');
+      fetch(`${BACKEND_URL}/api/canvas/reset`, { method: 'POST' }).catch(() => { });
+      setIsCanvasVisible(false);
+      return;
+    }
+
+    if (hasUserMsg && currentSessionId) {
+      syncActiveSessionToDB(activeMessages, currentSessionId);
+    }
+
+    const newSession = createEmptySession();
+    localStorage.setItem('LIYA_LAST_SESSION_ID', newSession.id);
+    setSessions(prev => [newSession, ...prev.filter(s => s.messages?.some(m => m.role === 'user'))]);
     setCurrentSessionId(newSession.id);
+    setActiveModule('chat');
 
     // RESET CANVAS ON NEW CHAT
     fetch(`${BACKEND_URL}/api/canvas/reset`, { method: 'POST' }).catch(() => { });
     setIsCanvasVisible(false);
-  }, [refreshStorageStats]);
+  }, [activeMessages, sessions, currentSessionId, syncActiveSessionToDB, createEmptySession]);
+
+  const handleSwitchSession = useCallback((id) => {
+    if (id === currentSessionId) {
+      setActiveModule('chat');
+      return;
+    }
+    stopSpeech();
+    if (currentSessionId && activeMessages.some(m => m.role === 'user')) {
+      syncActiveSessionToDB(activeMessages, currentSessionId);
+    }
+    localStorage.setItem('LIYA_LAST_SESSION_ID', id);
+    setCurrentSessionId(id);
+    setActiveModule('chat');
+  }, [currentSessionId, activeMessages, syncActiveSessionToDB]);
 
   const handleDeleteSession = useCallback((id) => {
     deleteSessionFromDB(id).then(() => refreshStorageStats()).catch(console.error);
-    setSessions(prev => {
-      const filtered = prev.filter(s => s.id !== id);
-      if (filtered.length === 0) {
-        return [{
-          id: Date.now().toString(),
-          title: 'New Chat',
-          messages: [{ role: 'assistant', content: `SYSTEM ONLINE. ${APP_NAME} Protocol v3.0 initialized. Ready for input.` }],
-          updatedAt: Date.now()
-        }];
+    const remaining = sessions.filter(s => s.id !== id);
+    if (remaining.length === 0) {
+      const fresh = createEmptySession();
+      setSessions([fresh]);
+      setCurrentSessionId(fresh.id);
+      localStorage.setItem('LIYA_LAST_SESSION_ID', fresh.id);
+    } else {
+      setSessions(remaining);
+      if (currentSessionId === id) {
+        setCurrentSessionId(remaining[0].id);
+        localStorage.setItem('LIYA_LAST_SESSION_ID', remaining[0].id);
       }
-      return filtered;
-    });
-    if (currentSessionId === id) {
-      setSessions(current => {
-        const remaining = current.filter(s => s.id !== id);
-        if (remaining.length > 0) setCurrentSessionId(remaining[0].id);
-        return current; // Don't modify here, already modified above
-      });
     }
-  }, [currentSessionId, refreshStorageStats]);
+  }, [sessions, currentSessionId, refreshStorageStats, createEmptySession]);
 
   const handleRenameSession = useCallback((id, newTitle) => {
-    setSessions(prev => prev.map(s => s.id === id ? { ...s, title: newTitle } : s));
+    const trimmed = newTitle.trim();
+    if (!trimmed) return;
+    setSessions(prev => prev.map(s => {
+      if (s.id !== id) return s;
+      const updated = { ...s, title: trimmed };
+      if (s.messages?.some(m => m.role === 'user')) {
+        saveSession(updated).catch(console.error);
+      }
+      return updated;
+    }));
   }, []);
 
   const handleCancelTask = useCallback((id) => {
@@ -1040,9 +1089,10 @@ function App() {
 
         // --- AUTOMATIC MEM0 MEMORY INGESTION ---
         if (promptToUse && promptToUse.trim()) {
+          const cleanMemoryText = (accumulatedResponse || '').replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, '').trim();
           memoryManager.add([
             { role: 'user', content: promptToUse },
-            { role: 'assistant', content: accumulatedResponse || 'Responded to query.' }
+            { role: 'assistant', content: cleanMemoryText || 'Responded to query.' }
           ]).then(res => {
             console.log('[Mem0] Automatic Memory Ingestion Completed:', res);
           }).catch(err => {
@@ -1163,6 +1213,40 @@ function App() {
         />
       )}
 
+      {/* Screen Share / Snapshot Picker Modal */}
+      <ScreenPickerModal
+        isOpen={screenPickerOpen}
+        onCaptureDisplay={(dataUrl) => {
+          setScreenPickerOpen(false);
+          if (screenPickerResolverRef.current) {
+            screenPickerResolverRef.current(dataUrl);
+            screenPickerResolverRef.current = null;
+          }
+        }}
+        onCaptureApp={async () => {
+          setScreenPickerOpen(false);
+          try {
+            const dataUrl = await captureAppDomSnapshot('#app-root');
+            if (screenPickerResolverRef.current) {
+              screenPickerResolverRef.current(dataUrl);
+              screenPickerResolverRef.current = null;
+            }
+          } catch (err) {
+            if (screenPickerResolverRef.current) {
+              screenPickerResolverRef.current(null);
+              screenPickerResolverRef.current = null;
+            }
+          }
+        }}
+        onCancel={() => {
+          setScreenPickerOpen(false);
+          if (screenPickerResolverRef.current) {
+            screenPickerResolverRef.current(null);
+            screenPickerResolverRef.current = null;
+          }
+        }}
+      />
+
       {/* GLOBAL CANVAS OVERLAY */}
       <Canvas
         isVisible={isCanvasVisible}
@@ -1186,10 +1270,7 @@ function App() {
         setStarOpen={setStarOpen}
         sessions={sessions}
         currentSessionId={currentSessionId}
-        onSwitchSession={(id) => {
-          stopSpeech();
-          setCurrentSessionId(id);
-        }}
+        onSwitchSession={handleSwitchSession}
         onDeleteSession={handleDeleteSession}
         onRenameSession={handleRenameSession}
         onNewChat={handleNewChat}
@@ -1231,6 +1312,8 @@ function App() {
                     fileName={msg.fileName}
                     onSpeaking={(isSpeaking) => setAiState(isSpeaking ? 'speaking' : 'idle')}
                     isPicoMode={isPicoMode}
+                    isThinking={msg.role === 'assistant' && idx === messages.length - 1 && (aiState === 'thinking' || isPlaying)}
+                    onSelectOption={(choice) => handleSubmit(null, choice)}
                   />
                 ))}
                 <div ref={messagesEndRef} />
@@ -1265,6 +1348,7 @@ function App() {
 
         {activeModule === 'settings' && <SettingsControl />}
         {activeModule === 'faceswap' && <FaceSwapControl />}
+        {activeModule === 'llm-router' && <LlmRouterControl />}
 
         {/* Input Control */}
         {activeModule === 'chat' && (

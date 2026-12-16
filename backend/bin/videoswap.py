@@ -13,7 +13,7 @@ def compute_similarity(emb1, emb2):
     """Compute cosine similarity between two normalized embeddings"""
     return np.dot(emb1, emb2)
 
-def process_single_frame(frame, app, swapper, active_mappings):
+def process_single_frame(frame, app, swapper, active_mappings, enhancer=None):
     """Process a single frame for face swapping"""
     try:
         faces = app.get(frame)
@@ -30,6 +30,8 @@ def process_single_frame(frame, app, swapper, active_mappings):
 
                 if highest_sim > 0.6 and best_match is not None:
                     frame = swapper.get(frame, detected_face, best_match["source_face"], paste_back=True)
+                    if enhancer is not None:
+                        frame = enhancer.enhance_face(frame, detected_face)
     except Exception as e:
         print(f"[WARNING] Error processing frame: {e}", file=sys.stderr, flush=True)
     return frame
@@ -39,6 +41,7 @@ def main():
     parser.add_argument("--target", required=True, help="Path to input target video")
     parser.add_argument("--output", required=True, help="Path to save swapped output video")
     parser.add_argument("--mappings", required=True, help="JSON string or file path containing face mappings: target_index -> source_image_path")
+    parser.add_argument("--enhance", action="store_true", help="Enable GFPGAN v1.4 HD face enhancement (recommended for GIFs)")
     args = parser.parse_args()
 
     if not os.path.exists(args.target):
@@ -206,6 +209,17 @@ def main():
 
         print("[INFO] Processing video frames with parallel multi-threading...", flush=True)
 
+        enhancer = None
+        if args.enhance:
+            try:
+                from face_enhancer import GFPGANEnhancer
+                script_dir = os.path.dirname(os.path.abspath(__file__))
+                models_dir = os.path.join(script_dir, "models")
+                print("[INFO] Loading HD Face Enhancer (GFPGAN v1.4) for GIF/video frames...", flush=True)
+                enhancer = GFPGANEnhancer(models_dir)
+            except Exception as e:
+                print(f"[WARNING] Could not initialize GFPGAN enhancer: {e}. Continuing without enhancement.", file=sys.stderr, flush=True)
+
         num_workers = min(4, os.cpu_count() or 4)
         batch_size = num_workers * 2
         processed_frames_count = 0
@@ -224,7 +238,7 @@ def main():
             # Process current batch in parallel across CPU cores
             with ThreadPoolExecutor(max_workers=num_workers) as executor:
                 processed_batch = list(executor.map(
-                    lambda f: process_single_frame(f, app, swapper, active_mappings),
+                    lambda f: process_single_frame(f, app, swapper, active_mappings, enhancer),
                     batch_frames
                 ))
 

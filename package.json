@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite",
     "dev:backend": "npm --prefix backend run dev",
-    "start": "C:\\PROGRA~1\\Cloudflare\\CLOUDF~1\\warp-cli.exe connect & concurrently \"npm run dev\" \"npm run dev:backend\"",
+    "dev:router": "npm --prefix llm-router run start -w server",
+    "setup:router": "npm --prefix llm-router install && npm --prefix llm-router run build",
+    "setup:all": "npm install --legacy-peer-deps && npm install --prefix backend && npm run setup:router",
+    "start": "C:\\PROGRA~1\\Cloudflare\\CLOUDF~1\\warp-cli.exe connect & concurrently \"npm run dev\" \"npm run dev:backend\" \"npm run dev:router\"",
     "stop": "C:\\PROGRA~1\\Cloudflare\\CLOUDF~1\\warp-cli.exe disconnect",
     "build": "vite build",
     "lint": "eslint .",

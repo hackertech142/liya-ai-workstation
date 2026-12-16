@@ -6,7 +6,7 @@ const { Ollama } = require('ollama');
 const { tools } = require('./toolEngine');
 const fs = require('fs-extra');
 const path = require('path');
-const { getBackendApiKey } = require('./configHelper');
+const { getBackendApiKey, getActiveLlmConfig, resolveRouterModel } = require('./configHelper');
 
 async function planAndExecuteBackend(query, onChunk, options = {}) {
     const { onProgress } = options;
@@ -44,26 +44,28 @@ async function planAndExecuteBackend(query, onChunk, options = {}) {
     };
 
     try {
-        let apiKey = options.apiKey || getBackendApiKey('VITE_OLLAMA_CLOUD_API_KEY');
-        
+        const llmConfig = getActiveLlmConfig(options.apiKey);
+        let apiKey = llmConfig.apiKey;
+        const keyEnvName = llmConfig.provider === 'llm-router' ? 'VITE_LLM_ROUTER_API_KEY' : 'VITE_OLLAMA_CLOUD_API_KEY';
+
         // Retry logic: If API key is not found, retry up to 4 times (waiting 5 seconds between checks)
         let keyRetries = 0;
         const MAX_KEY_RETRIES = 4;
         while (!apiKey && keyRetries < MAX_KEY_RETRIES) {
             console.log(`[Orchestrator] API key not found. Retrying in 5s... (Attempt ${keyRetries + 1}/${MAX_KEY_RETRIES})`);
             await new Promise(resolve => setTimeout(resolve, 5000));
-            apiKey = getBackendApiKey('VITE_OLLAMA_CLOUD_API_KEY');
+            apiKey = getBackendApiKey(keyEnvName);
             keyRetries++;
         }
         
         if (!apiKey) {
-            throw new Error("Unauthorized: Ollama API key is missing. Please supply it via Web UI or configure .env.");
+            throw new Error(`Unauthorized: ${keyEnvName} is missing. Please supply it via Web UI or configure .env.`);
         }
 
-        const model = getBackendModel(query, !!options.imageBase64, options.model);
+        const model = resolveRouterModel(getBackendModel(query, !!options.imageBase64, options.model), llmConfig.provider);
 
         const ollama = new Ollama({
-            host: 'https://api.ollama.com',
+            host: llmConfig.host,
             headers: { 'Authorization': `Bearer ${apiKey}` }
         });
 

@@ -40,5 +40,22 @@ export const config = {
         localStorage.setItem(key, value);
         // Also sync non-VITE version for legacy compatibility
         localStorage.setItem(key.replace('VITE_', ''), value);
+    },
+
+    getLlmProvider: () => {
+        const raw = getStorageItem('LLM_PROVIDER', getStorageItem('VITE_LLM_PROVIDER', import.meta.env.VITE_LLM_PROVIDER || 'ollama'));
+        return String(raw).toLowerCase() === 'llm-router' ? 'llm-router' : 'ollama';
+    },
+
+    setLlmProvider: (provider) => {
+        const normalized = String(provider).toLowerCase() === 'llm-router' ? 'llm-router' : 'ollama';
+        localStorage.setItem('LLM_PROVIDER', normalized);
+        localStorage.setItem('VITE_LLM_PROVIDER', normalized);
+    },
+
+    getActiveLlmKey: () => {
+        return config.getLlmProvider() === 'llm-router'
+            ? config.getApiKey('VITE_LLM_ROUTER_API_KEY')
+            : config.getApiKey('VITE_OLLAMA_CLOUD_API_KEY');
     }
 };

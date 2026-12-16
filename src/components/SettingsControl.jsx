@@ -4,8 +4,10 @@ import { config } from '../utils/config';
 
 const SettingsControl = () => {
     const [userName, setUserName] = useState('');
+    const [llmProvider, setLlmProvider] = useState('ollama');
     const [apiKeys, setApiKeys] = useState({
         VITE_OLLAMA_CLOUD_API_KEY: '',
+        VITE_LLM_ROUTER_API_KEY: '',
         VITE_MEM0_API_KEY: '',
         VITE_NEWS_API_KEY: '',
         VITE_WEATHER_API_KEY: '',
@@ -25,6 +27,7 @@ const SettingsControl = () => {
 
     useEffect(() => {
         setUserName(config.getUserName());
+        setLlmProvider(config.getLlmProvider());
 
         // Load API Keys
         const initialKeys = {};
@@ -51,6 +54,10 @@ const SettingsControl = () => {
                 }
                 if (data && data.settings) {
                     const s = data.settings;
+                    if (s.LLM_PROVIDER) {
+                        setLlmProvider(s.LLM_PROVIDER);
+                        config.setLlmProvider(s.LLM_PROVIDER);
+                    }
                     setModels({
                         OLLAMA_FAST_MODEL: s.OLLAMA_FAST_MODEL || localStorage.getItem('OLLAMA_FAST_MODEL') || 'gpt-oss:20b',
                         OLLAMA_SMART_MODEL: s.OLLAMA_SMART_MODEL || localStorage.getItem('OLLAMA_SMART_MODEL') || 'gpt-oss:120b',
@@ -82,6 +89,7 @@ const SettingsControl = () => {
 
     const handleSave = () => {
         config.setUserName(userName);
+        config.setLlmProvider(llmProvider);
 
         // Save API Keys
         Object.entries(apiKeys).forEach(([key, value]) => {
@@ -100,6 +108,7 @@ const SettingsControl = () => {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
+                LLM_PROVIDER: llmProvider,
                 OLLAMA_FAST_MODEL: models.OLLAMA_FAST_MODEL,
                 OLLAMA_SMART_MODEL: models.OLLAMA_SMART_MODEL,
                 CODER_MODEL: models.CODER_MODEL,
@@ -170,18 +179,47 @@ const SettingsControl = () => {
 
                 {/* API TOKENS CARD */}
                 <div className="col-span-12 md:col-span-8 bg-white border border-gray-200 rounded-2xl p-6 shadow-sm space-y-4">
-                    <div className="flex items-center gap-3 border-b border-gray-100 pb-2">
-                        <ShieldCheck size={18} className="text-indigo-600" />
-                        <h3 className="text-xs font-bold text-slate-800 uppercase tracking-widest">API Integrations & Gateway Access Tokens</h3>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 pb-3">
+                        <div className="flex items-center gap-3">
+                            <ShieldCheck size={18} className="text-indigo-600" />
+                            <h3 className="text-xs font-bold text-slate-800 uppercase tracking-widest">API Integrations & Gateway Access Tokens</h3>
+                        </div>
+
+                        <div className="flex items-center gap-2 bg-gray-100 p-1 rounded-xl shrink-0">
+                            <button
+                                type="button"
+                                onClick={() => setLlmProvider('ollama')}
+                                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all ${llmProvider === 'ollama' ? 'bg-white text-indigo-600 shadow-sm' : 'text-gray-500 hover:text-slate-800'}`}
+                            >
+                                Ollama Cloud
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setLlmProvider('llm-router')}
+                                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all ${llmProvider === 'llm-router' ? 'bg-white text-indigo-600 shadow-sm' : 'text-gray-500 hover:text-slate-800'}`}
+                            >
+                                LLM Router
+                            </button>
+                        </div>
                     </div>
-                    <p className="text-xs text-gray-500">Add credentials for external service providers (e.g. weather, news, search, LLM routing).</p>
+                    <p className="text-xs text-gray-500">
+                        {llmProvider === 'llm-router'
+                            ? 'LLM Router mode active: only LLM Router API key and local gateway (http://localhost:3001) will be used.'
+                            : 'Ollama Cloud mode active: using Ollama Cloud API key and model tiers.'}
+                    </p>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-                        {Object.entries(apiKeys).map(([key, value]) => (
+                        {Object.entries(apiKeys)
+                            .filter(([key]) => {
+                                if (llmProvider === 'llm-router' && key === 'VITE_OLLAMA_CLOUD_API_KEY') return false;
+                                if (llmProvider === 'ollama' && key === 'VITE_LLM_ROUTER_API_KEY') return false;
+                                return true;
+                            })
+                            .map(([key, value]) => (
                             <div key={key} className="bg-gray-50 border border-gray-200 rounded-xl p-3 relative hover:border-indigo-300 transition-all">
                                 <div className="flex items-center justify-between mb-1.5">
                                     <span className="text-[9px] font-bold text-gray-500 font-mono uppercase tracking-wider">
-                                        {key.replace('VITE_', '').replace('_API_KEY', '').replace('_', ' ')}
+                                        {key.replace('VITE_', '').replace('_API_KEY', '').replace(/_/g, ' ')}
                                     </span>
                                     <button onClick={() => toggleKeyVisibility(key)} className="text-gray-400 hover:text-indigo-600 transition-colors">
                                         {showKeys[key] ? <EyeOff size={12} /> : <Eye size={12} />}
@@ -192,7 +230,7 @@ const SettingsControl = () => {
                                     value={value}
                                     onChange={(e) => setApiKeys(prev => ({ ...prev, [key]: e.target.value }))}
                                     className="w-full bg-transparent border-none text-xs text-slate-800 font-mono outline-none"
-                                    placeholder="Not configured..."
+                                    placeholder={key === 'VITE_LLM_ROUTER_API_KEY' ? 'Paste Unified API Key...' : 'Not configured...'}
                                 />
                             </div>
                         ))}
@@ -203,11 +241,27 @@ const SettingsControl = () => {
                 <div className="col-span-12 bg-white border border-gray-200 rounded-2xl p-6 shadow-sm space-y-4">
                     <div className="flex items-center gap-3 border-b border-gray-100 pb-2">
                         <Cpu size={18} className="text-indigo-600" />
-                        <h3 className="text-xs font-bold text-slate-800 uppercase tracking-widest">Model Routing & Selection</h3>
+                        <h3 className="text-xs font-bold text-slate-800 uppercase tracking-widest">
+                            {llmProvider === 'llm-router' ? 'LLM Router Gateway Status' : 'Model Routing & Selection (Ollama Cloud)'}
+                        </h3>
                     </div>
-                    <p className="text-xs text-gray-500">Configure which model names are used for the various routing tiers in the system.</p>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
+                    {llmProvider === 'llm-router' ? (
+                        <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div>
+                                <p className="text-xs font-bold text-indigo-900">LLM Router Active (`http://localhost:3001`)</p>
+                                <p className="text-xs text-indigo-700 mt-0.5">
+                                    All chat, research, and agent requests route through LLM Router (`auto` model with automatic failover). Manage providers and models in the LLM Router Mini App.
+                                </p>
+                            </div>
+                            <span className="px-3 py-1 bg-indigo-600 text-white text-[10px] font-bold uppercase tracking-wider rounded-lg shrink-0 self-start sm:self-center">
+                                Active
+                            </span>
+                        </div>
+                    ) : (
+                        <>
+                            <p className="text-xs text-gray-500">Configure which model names are used for the various routing tiers in Ollama Cloud.</p>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
                         <div className="bg-gray-50 border border-gray-200 rounded-xl p-3 hover:border-indigo-300 transition-all">
                             <label className="block text-[9px] font-bold text-gray-500 uppercase mb-1">🏃 Fast Model</label>
                             <input
@@ -252,6 +306,8 @@ const SettingsControl = () => {
                             />
                         </div>
                     </div>
+                        </>
+                    )}
                 </div>
             </div>
         </div>

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { 
-    Terminal, Cpu, Clock, Database, Trash2, X, AlertTriangle, 
+    Activity, Terminal, Cpu, Clock, Database, Trash2, X, AlertTriangle, 
     Zap, BarChart3, ListTodo, ShieldAlert, 
     RefreshCcw, Play, Power, Layers, HardDrive, Settings,
     Search, Boxes, FlaskConical, Layout, Globe, RotateCcw, ArrowLeft,

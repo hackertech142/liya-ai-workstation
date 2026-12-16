@@ -45,4 +45,15 @@ __pycache__/
 public/swapped/*
 !public/swapped/.gitkeep
 
+# LLM Router (FreeLLMAPI) runtime, builds, and local secrets
+llm-router/node_modules/
+llm-router/**/node_modules/
+llm-router/**/dist/
+llm-router/.env
+llm-router/server/data/
+llm-router/**/*.db
+llm-router/**/*.db-wal
+llm-router/**/*.db-shm
+llm-router/**/.encryption-key
+
 

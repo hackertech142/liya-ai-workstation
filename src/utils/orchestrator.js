@@ -11,14 +11,8 @@ import { getOrchestratorSystemPrompt } from './prompts';
 
 export const hasImageIntent = (text) => {
   if (!text || typeof text !== 'string') return false;
-  const q = text.toLowerCase();
-  const imageKeywords = [
-    'photo', 'photos', 'image', 'images', 'pic', 'pics', 'picture', 'pictures',
-    'wallpaper', 'wallpapers', 'tasveer', 'tasveerein', 'unfiltered', 'raw photo',
-    'dikhao', 'dikhana', 'show', 'bhejo', 'dekha', 'bhejiye', 'nude', 'nsfw',
-    'xxx', 'hot', 'sexy', 'model', 'actress', 'actor'
-  ];
-  return imageKeywords.some(kw => q.includes(kw));
+  // Use word boundaries so words like "Pick" or "Topic" never match "pic"
+  return /\b(photos?|images?|pics?|pictures?|wallpapers?|tasveer(?:ein)?|raw photo)\b/i.test(text);
 };
 
 export const planAndExecute = async (query, onChunk, options = {}) => {
@@ -102,7 +96,7 @@ export const planAndExecute = async (query, onChunk, options = {}) => {
       .replace('{{CURRENT_TIME}}', timeStr)
       + (dynamicSkills ? `\n\n# LOADED DYNAMIC SKILLS\nYou have been loaded with the following dynamic skills. You must follow these instructions closely when applicable:\n${dynamicSkills}` : '');
 
-    const cloudKey = config.getApiKey('VITE_OLLAMA_CLOUD_API_KEY');
+    const cloudKey = config.getActiveLlmKey();
     const host = import.meta.env.VITE_BACKEND_URL ? `${import.meta.env.VITE_BACKEND_URL}/cloud-api` : window.location.origin + '/cloud-api';
 
     const ollama = new Ollama({

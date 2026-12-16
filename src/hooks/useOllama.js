@@ -110,6 +110,18 @@ export function useOllama() {
                     orchestratedContext = `${strategyPlanBlock.join('\n')}\n\n${orchestratedContext}`;
                 }
 
+                // Surface Orchestrator planning inside the Gemini-style Thinking dropdown
+                const visiblePlanLines = [];
+                if (planUnderstanding) visiblePlanLines.push(`Intent: ${planUnderstanding}`);
+                if (planStrategy) visiblePlanLines.push(`Strategy: ${planStrategy}`);
+                else if (planThought && !String(planThought).trim().startsWith('{')) {
+                    visiblePlanLines.push(`Plan: ${planThought}`);
+                }
+                if (planRole) visiblePlanLines.push(`Assigned Tier: ${String(planRole).toUpperCase()}`);
+                if (visiblePlanLines.length > 0 && onChunk) {
+                    onChunk(`<think>[Orchestrator Plan]\n${visiblePlanLines.join('\n')}</think>\n`);
+                }
+
                 // Fetch Project Blackboard only if relevant or tasks are active
                 const queryForBB = (lastUserText || "").toLowerCase();
                 const needsBlackboard = /research|search|result|report|progress|task|tell me|blackboard|find|found/i.test(queryForBB) ||
@@ -246,7 +258,7 @@ export function useOllama() {
 
         // FIX #26: Removed `new Promise(async ...)` anti-pattern. Using direct async/await instead.
         try {
-            const storedKey = config.getApiKey('VITE_OLLAMA_CLOUD_API_KEY');
+            const storedKey = config.getActiveLlmKey();
 
             const host = import.meta.env.VITE_BACKEND_URL ? `${import.meta.env.VITE_BACKEND_URL}/cloud-api` : 'http://localhost:3000/cloud-api';
 

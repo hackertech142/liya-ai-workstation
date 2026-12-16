@@ -31,6 +31,7 @@ def main():
     parser.add_argument("--target", required=True, help="Path to target image")
     parser.add_argument("--output", required=True, help="Path to save swapped output image")
     parser.add_argument("--mappings", required=False, help="JSON string or file path containing face mappings: target_index -> source_image_path")
+    parser.add_argument("--enhance", action="store_true", help="Enable GFPGAN v1.4 HD face enhancement after swap")
     args = parser.parse_args()
 
     if not args.source and not args.mappings:
@@ -101,6 +102,14 @@ def main():
     print(f"[INFO] Found {len(target_faces)} face(s) in target image.", flush=True)
 
     result_img = target_img.copy()
+    enhancer = None
+    if args.enhance:
+        try:
+            from face_enhancer import GFPGANEnhancer
+            print("[INFO] Loading HD Face Enhancer (GFPGAN v1.4)...", flush=True)
+            enhancer = GFPGANEnhancer(models_dir)
+        except Exception as e:
+            print(f"[WARNING] Could not initialize GFPGAN enhancer: {e}. Continuing without enhancement.", file=sys.stderr, flush=True)
 
     # Case 1: Custom mappings provided (multiple selective swaps)
     if args.mappings:
@@ -151,6 +160,8 @@ def main():
 
             print(f"[INFO] Swapping target face {target_idx} with source {source_path}...", flush=True)
             result_img = swapper.get(result_img, target_face, source_face, paste_back=True)
+            if enhancer is not None:
+                result_img = enhancer.enhance_face(result_img, target_face)
 
     # Case 2: Standard single-swap fallback
     else:
@@ -174,6 +185,8 @@ def main():
 
         print("[INFO] Swapping largest face in target (single swap mode)...", flush=True)
         result_img = swapper.get(result_img, largest_target_face, source_face, paste_back=True)
+        if enhancer is not None:
+            result_img = enhancer.enhance_face(result_img, largest_target_face)
 
     # Save output image
     print(f"[INFO] Saving output to {args.output}...", flush=True)

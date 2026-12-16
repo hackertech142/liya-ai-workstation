@@ -6,17 +6,18 @@ const { Ollama } = require('ollama');
 async function analyzeSnapshot(base64Data, prompt = "Analyze this UI snapshot and describe what you see.", retries = 3) {
     // 1. TRY OLLAMA CLOUD FIRST
     try {
-        const { getBackendApiKey } = require('./configHelper');
-        const apiKey = getBackendApiKey('VITE_OLLAMA_CLOUD_API_KEY');
-        const modelName = process.env.VISION_MODEL || 'qwen3-vl:235b-cloud';
+        const { getActiveLlmConfig, resolveRouterModel } = require('./configHelper');
+        const llmConfig = getActiveLlmConfig();
+        const apiKey = llmConfig.apiKey;
+        const modelName = resolveRouterModel(process.env.VISION_MODEL || 'qwen3-vl:235b-cloud', llmConfig.provider);
 
         if (apiKey) {
             const ollama = new Ollama({
-                host: 'https://api.ollama.com',
+                host: llmConfig.host,
                 headers: { 'Authorization': `Bearer ${apiKey}` }
             });
 
-            console.log(`[Vision] Attempting Ollama Cloud analysis (${modelName})...`);
+            console.log(`[Vision] Attempting ${llmConfig.provider} analysis (${modelName})...`);
             
             const cleanBase64 = base64Data.replace(/^data:image\/\w+;base64,/, "");
 

@@ -1,4 +1,5 @@
 import { Ollama } from 'ollama/browser';
+import { config } from './config';
 
 /**
  * Token Guardian - Protects LIYA from context overflow
@@ -40,7 +41,7 @@ export const optimizeContext = async (messages, options = {}) => {
     if (middleMessages.length === 0) return messages;
 
     try {
-        const cloudKey = localStorage.getItem('VITE_OLLAMA_CLOUD_API_KEY') || import.meta.env.VITE_OLLAMA_CLOUD_API_KEY;
+        const cloudKey = config.getActiveLlmKey();
         const host = import.meta.env.VITE_BACKEND_URL ? `${import.meta.env.VITE_BACKEND_URL}/cloud-api` : window.location.origin + '/cloud-api';
 
         const ollama = new Ollama({

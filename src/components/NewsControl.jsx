@@ -40,7 +40,7 @@ const NewsControl = () => {
     };
 
     const generateAISummary = async (data) => {
-        const cloudKey = config.getApiKey('VITE_OLLAMA_CLOUD_API_KEY');
+        const cloudKey = config.getActiveLlmKey();
         const baseUrl = import.meta.env.VITE_BACKEND_URL || '';
         
         if (!cloudKey) {

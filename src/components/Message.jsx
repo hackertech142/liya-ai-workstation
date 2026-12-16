@@ -1,7 +1,7 @@
 import React, { useState, useRef, useMemo } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Bot, Volume2, Square, Download } from 'lucide-react';
+import { Bot, Volume2, Square, Download, Sparkles, ChevronDown, ChevronRight, HelpCircle, Send, Check } from 'lucide-react';
 
 import ChartRenderer from './ChartRenderer';
 import { speakText, stopSpeech } from '../utils/speechUtils';
@@ -9,16 +9,22 @@ import { exportReport } from '../utils/exportUtils';
 
 const API_BASE = import.meta.env.VITE_BACKEND_URL || '';
 
-const Message = ({ role, content, images, fileName, onSpeaking, isPicoMode }) => {
+const Message = ({ role, content, images, fileName, onSpeaking, isPicoMode, isThinking, onSelectOption }) => {
     const isUser = role === 'user';
     const [isSpeaking, setIsSpeaking] = useState(false);
     const [isExporting, setIsExporting] = useState(false);
+    const [showThinking, setShowThinking] = useState(false);
+    const [selectedOption, setSelectedOption] = useState(null);
+    const [customOption, setCustomOption] = useState('');
+    const [multiAnswers, setMultiAnswers] = useState({});
+    const [multiCustom, setMultiCustom] = useState({});
     const messageRef = useRef(null);
 
     // Memoized content processing
-    const { chartData, directImages, reasoning, cleanContent, isAutomated, isSystem } = useMemo(() => {
+    const { chartData, directImages, askUserData, reasoning, cleanContent, isAutomated, isSystem } = useMemo(() => {
         let currentChartData = null;
         let currentDirectImages = [];
+        let currentAskUserData = null;
         let currentReasoning = null;
         let processedContent = content || "";
         const automated = content && typeof content === 'string' && content.trim().startsWith('[AUTOMATED ACTION');
@@ -31,6 +37,50 @@ const Message = ({ role, content, images, fileName, onSpeaking, isPicoMode }) =>
                     currentChartData = JSON.parse(chartMatch[1].trim());
                     processedContent = processedContent.replace(chartMatch[0], '').trim();
                 } catch (e) {}
+            }
+
+            const askStartMatch = processedContent.match(/\[ASK_USER:\s*/i);
+            if (askStartMatch) {
+                const tagStart = askStartMatch.index;
+                const jsonStart = processedContent.indexOf('{', tagStart);
+                if (jsonStart !== -1) {
+                    let depth = 0;
+                    let inString = false;
+                    let escaped = false;
+                    let jsonEnd = -1;
+                    for (let i = jsonStart; i < processedContent.length; i++) {
+                        const ch = processedContent[i];
+                        if (escaped) { escaped = false; continue; }
+                        if (ch === '\\' && inString) { escaped = true; continue; }
+                        if (ch === '"') { inString = !inString; continue; }
+                        if (!inString) {
+                            if (ch === '{') depth++;
+                            else if (ch === '}') {
+                                depth--;
+                                if (depth === 0) { jsonEnd = i; break; }
+                            }
+                        }
+                    }
+
+                    if (jsonEnd !== -1) {
+                        const rawJson = processedContent.slice(jsonStart, jsonEnd + 1);
+                        const afterJson = processedContent.slice(jsonEnd + 1);
+                        const closeBracketMatch = afterJson.match(/^\s*\]/);
+                        const fullTagEnd = closeBracketMatch ? jsonEnd + 1 + closeBracketMatch[0].length : jsonEnd + 1;
+                        try {
+                            const parsedAsk = JSON.parse(rawJson);
+                            if (parsedAsk && Array.isArray(parsedAsk.questions) && parsedAsk.questions.length > 0) {
+                                currentAskUserData = { questions: parsedAsk.questions };
+                            } else if (parsedAsk && parsedAsk.question && Array.isArray(parsedAsk.options)) {
+                                currentAskUserData = parsedAsk;
+                            }
+                            processedContent = (processedContent.slice(0, tagStart) + processedContent.slice(fullTagEnd)).trim();
+                        } catch (e) {}
+                    } else {
+                        // Hide incomplete streaming [ASK_USER: ... tag until closing brace arrives
+                        processedContent = processedContent.slice(0, tagStart).trim();
+                    }
+                }
             }
 
             const imageRegex = /\[\s*DIRECT_IMAGE:\s*([^|]+?)\s*\|\s*([^\]]+?)\s*\]/gi;
@@ -68,6 +118,7 @@ const Message = ({ role, content, images, fileName, onSpeaking, isPicoMode }) =>
         return {
             chartData: currentChartData,
             directImages: currentDirectImages,
+            askUserData: currentAskUserData,
             reasoning: currentReasoning,
             cleanContent: processedContent,
             isAutomated: automated,
@@ -173,6 +224,29 @@ const Message = ({ role, content, images, fileName, onSpeaking, isPicoMode }) =>
                             </div>
                         )}
 
+                        {!isUser && (isThinking || reasoning) && (
+                            <div className="mb-2 w-full">
+                                <button
+                                    type="button"
+                                    onClick={() => setShowThinking((prev) => !prev)}
+                                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-gray-100 hover:bg-gray-200/80 border border-gray-200 text-xs font-medium text-gray-700 transition-all"
+                                >
+                                    <Sparkles
+                                        size={14}
+                                        className={isThinking && !cleanContent ? 'text-indigo-600 animate-pulse' : 'text-indigo-500'}
+                                    />
+                                    <span>{isThinking && !cleanContent ? 'Thinking...' : 'Show thinking'}</span>
+                                    {showThinking ? <ChevronDown size={14} className="text-gray-500" /> : <ChevronRight size={14} className="text-gray-500" />}
+                                </button>
+
+                                {showThinking && (
+                                    <div className="mt-2 p-3.5 rounded-2xl bg-gray-50 border border-gray-200 text-xs text-gray-600 leading-relaxed whitespace-pre-wrap max-h-64 overflow-y-auto">
+                                        {reasoning || 'Analyzing your request and routing to the model...'}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
                         <div className={`${isUser ? 'bg-[#f4f4f4] text-gray-800 rounded-3xl px-5 py-3 w-fit max-w-full' : 'text-gray-800 w-full'}`}>
                             <div ref={messageRef} className={`prose prose-p:my-1 prose-pre:my-2 prose-sm md:prose-base leading-relaxed text-gray-800 max-w-none`}>
                                 <ReactMarkdown
@@ -207,6 +281,160 @@ const Message = ({ role, content, images, fileName, onSpeaking, isPicoMode }) =>
                                 </ReactMarkdown>
                             </div>
                         </div>
+
+                        {!isUser && askUserData && (
+                            <div className="mt-3 w-full max-w-xl bg-white border border-indigo-200 rounded-2xl p-4 shadow-sm space-y-4">
+                                {(() => {
+                                    const questionList = Array.isArray(askUserData.questions)
+                                        ? askUserData.questions
+                                        : [{ question: askUserData.question, options: askUserData.options, multiSelect: !!askUserData.multiSelect }];
+                                    const isWizard = questionList.length > 1 || !!questionList[0]?.multiSelect;
+
+                                    const toggleOption = (qIdx, opt, isMulti) => {
+                                        if (selectedOption) return;
+                                        if (!isWizard) {
+                                            setSelectedOption(opt);
+                                            const qText = (questionList[qIdx]?.question || '').trim();
+                                            const contextualAnswer = qText ? `${qText} → ${opt}` : opt;
+                                            if (onSelectOption) onSelectOption(contextualAnswer);
+                                            return;
+                                        }
+                                        setMultiAnswers((prev) => {
+                                            const current = prev[qIdx] || [];
+                                            if (isMulti) {
+                                                const exists = current.includes(opt);
+                                                return { ...prev, [qIdx]: exists ? current.filter((x) => x !== opt) : [...current, opt] };
+                                            }
+                                            return { ...prev, [qIdx]: [opt] };
+                                        });
+                                    };
+
+                                    const handleWizardSubmit = (e) => {
+                                        e?.preventDefault();
+                                        if (selectedOption) return;
+                                        const lines = questionList.map((q, qIdx) => {
+                                            const picked = [...(multiAnswers[qIdx] || [])];
+                                            const customTxt = (multiCustom[qIdx] || '').trim();
+                                            if (customTxt) picked.push(customTxt);
+                                            if (picked.length === 0) return null;
+                                            return `${qIdx + 1}. ${q.question} → ${picked.join(', ')}`;
+                                        }).filter(Boolean);
+
+                                        if (lines.length === 0) return;
+                                        const finalAnswer = lines.join('\n');
+                                        setSelectedOption(finalAnswer);
+                                        if (onSelectOption) onSelectOption(finalAnswer);
+                                    };
+
+                                    const hasAnyWizardAnswer = questionList.some((_, qIdx) =>
+                                        (multiAnswers[qIdx] && multiAnswers[qIdx].length > 0) || (multiCustom[qIdx] || '').trim().length > 0
+                                    );
+
+                                    return (
+                                        <>
+                                            {questionList.map((q, qIdx) => (
+                                                <div key={qIdx} className={qIdx > 0 ? 'pt-3 border-t border-gray-100 space-y-2.5' : 'space-y-2.5'}>
+                                                    <div className="flex items-start gap-2.5">
+                                                        <div className="w-6 h-6 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0 mt-0.5">
+                                                            <HelpCircle size={15} />
+                                                        </div>
+                                                        <div className="flex-1">
+                                                            <p className="text-sm font-semibold text-slate-800 leading-snug">
+                                                                {questionList.length > 1 ? `${qIdx + 1}. ` : ''}{q.question}
+                                                            </p>
+                                                            {q.multiSelect && (
+                                                                <span className="text-[10px] text-indigo-600 font-medium">Select one or more</span>
+                                                            )}
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="flex flex-wrap gap-2">
+                                                        {(q.options || []).map((opt, i) => {
+                                                            const isSelected = isWizard
+                                                                ? (multiAnswers[qIdx] || []).includes(opt)
+                                                                : selectedOption === opt;
+                                                            return (
+                                                                <button
+                                                                    key={i}
+                                                                    type="button"
+                                                                    disabled={!!selectedOption}
+                                                                    onClick={() => toggleOption(qIdx, opt, !!q.multiSelect)}
+                                                                    className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all flex items-center gap-1.5 ${
+                                                                        isSelected
+                                                                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                                                                            : selectedOption
+                                                                                ? 'bg-gray-50 text-gray-400 border-gray-200 cursor-default'
+                                                                                : 'bg-gray-50 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border-gray-200 hover:border-indigo-300'
+                                                                    }`}
+                                                                >
+                                                                    {isSelected && <Check size={13} />}
+                                                                    <span>{opt}</span>
+                                                                </button>
+                                                            );
+                                                        })}
+                                                    </div>
+
+                                                    {!selectedOption && isWizard && (
+                                                        <input
+                                                            type="text"
+                                                            value={multiCustom[qIdx] || ''}
+                                                            onChange={(e) => setMultiCustom((prev) => ({ ...prev, [qIdx]: e.target.value }))}
+                                                            placeholder="Ya custom jawab likhein (optional)..."
+                                                            className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                                                        />
+                                                    )}
+                                                </div>
+                                            ))}
+
+                                            {!selectedOption && !isWizard && (
+                                                <form
+                                                    onSubmit={(e) => {
+                                                        e.preventDefault();
+                                                        const trimmed = customOption.trim();
+                                                        if (!trimmed) return;
+                                                        setSelectedOption(trimmed);
+                                                        const qText = (questionList[0]?.question || '').trim();
+                                                        const contextualAnswer = qText ? `${qText} → ${trimmed}` : trimmed;
+                                                        if (onSelectOption) onSelectOption(contextualAnswer);
+                                                    }}
+                                                    className="flex items-center gap-2 pt-1"
+                                                >
+                                                    <input
+                                                        type="text"
+                                                        value={customOption}
+                                                        onChange={(e) => setCustomOption(e.target.value)}
+                                                        placeholder="Ya apna custom jawab likhein..."
+                                                        className="flex-1 bg-gray-50 border border-gray-200 rounded-xl px-3 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                                                    />
+                                                    <button
+                                                        type="submit"
+                                                        disabled={!customOption.trim()}
+                                                        className="p-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-40 transition-colors"
+                                                        title="Send"
+                                                    >
+                                                        <Send size={13} />
+                                                    </button>
+                                                </form>
+                                            )}
+
+                                            {!selectedOption && isWizard && (
+                                                <div className="flex justify-end pt-2 border-t border-gray-100">
+                                                    <button
+                                                        type="button"
+                                                        onClick={handleWizardSubmit}
+                                                        disabled={!hasAnyWizardAnswer}
+                                                        className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm disabled:opacity-40 transition-all"
+                                                    >
+                                                        <Send size={13} />
+                                                        <span>Submit Answers</span>
+                                                    </button>
+                                                </div>
+                                            )}
+                                        </>
+                                    );
+                                })()}
+                            </div>
+                        )}
 
                         {!isUser && (
                             <div className="mt-2 flex items-center justify-start gap-2">

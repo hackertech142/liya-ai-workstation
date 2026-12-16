@@ -10,6 +10,7 @@ const FaceSwapControl = () => {
     const [targetVideo, setTargetVideo] = useState(null); // base64 (for video)
     const [swappedImageUrl, setSwappedImageUrl] = useState(null);
     const [loading, setLoading] = useState(false);
+    const [enhanceFace, setEnhanceFace] = useState(true);
     const [logs, setLogs] = useState([]);
     const [error, setError] = useState(null);
 
@@ -217,7 +218,8 @@ const FaceSwapControl = () => {
                 },
                 body: JSON.stringify({
                     sourceImage,
-                    targetImage
+                    targetImage,
+                    enhance: enhanceFace
                 })
             });
 
@@ -268,7 +270,8 @@ const FaceSwapControl = () => {
                 },
                 body: JSON.stringify({
                     targetImage,
-                    mappings: activeMappings
+                    mappings: activeMappings,
+                    enhance: enhanceFace
                 })
             });
 
@@ -319,7 +322,8 @@ const FaceSwapControl = () => {
                 },
                 body: JSON.stringify({
                     targetVideo,
-                    mappings: activeMappings
+                    mappings: activeMappings,
+                    enhance: enhanceFace
                 })
             });
 
@@ -424,6 +428,21 @@ const FaceSwapControl = () => {
                                     <Video size={13} /> Video Swap
                                 </button>
                             </div>
+
+                            {/* HD Face Enhance (GFPGAN) Toggle for Photos & GIFs */}
+                            <button
+                                type="button"
+                                onClick={() => setEnhanceFace((prev) => !prev)}
+                                className={`px-3 py-2 rounded-2xl border text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                                    enhanceFace
+                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-300 shadow-sm'
+                                        : 'bg-white text-slate-500 border-slate-200 hover:text-slate-800'
+                                }`}
+                                title="GFPGAN v1.4 HD Face Enhancement (applies to Photos & GIFs)"
+                            >
+                                <Sparkles size={13} className={enhanceFace ? 'text-emerald-600' : 'text-slate-400'} />
+                                <span>HD {enhanceFace ? 'ON' : 'OFF'}</span>
+                            </button>
 
                             {/* History Toggle Button */}
                             <button
